@@ -100,10 +100,13 @@ def test_split_coauthors_consistent_with_bibtex(field_value: str, expected: list
             ["John Smith", r"\'{E}lodie Dupont", r"\AA berg"],
         ),
         (r"John Smith a\'nd Jane Doe", [r"John Smith a\'nd Jane Doe"]),
+        ("John Smith \\ and Jane Doe", ["John Smith \\", "Jane Doe"]),
+        ("John Smith\\\nand Jane Doe", ["John Smith\\", "Jane Doe"]),
+        (r"\{Simon and Schuster\}", [r"\{Simon and Schuster\}"]),
     ],
 )
 def test_split_coauthors_preserves_escapes(names: str, expected: list[str]):
-    """Escapes belong to names and cannot form part of an `and` delimiter."""
+    """As in BibTeX, a backslash is a regular character that stays with its name."""
     assert split_multiple_persons_names(names) == expected
 
 

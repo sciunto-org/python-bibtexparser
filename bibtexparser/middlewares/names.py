@@ -526,7 +526,8 @@ def split_multiple_persons_names(names: str) -> list[str]:
 
     Note that for consistency with the way BibTeX splits strings, the
     non-breaking space or tie '~' is treated as a regular character and not
-    whitespace.
+    whitespace. Likewise, a backslash is a regular character: it does not
+    escape the whitespace or brace that follows it.
 
     No error checking is performed on the individual names, i.e., there is no
     guarantee that the entries in the returned list are valid BibTeX names.
@@ -567,23 +568,8 @@ def split_multiple_persons_names(names: str) -> list[str]:
     whitespace = set(" \r\n\t")  # Allowed whitespace characters.
 
     # Loop over the string.
-    namesiter = iter(names)
-    for char in namesiter:
+    for char in names:
         pos += 1
-
-        # Escaped character.
-        if char == "\\":
-            if step == NEXT_WORD:
-                spans[-1].append(possible_end)
-                spans.append([pos - 1])
-            step = START_WHITESPACE
-            try:
-                next(namesiter)
-            # If we're at the end of the string, then the \ is just a \.
-            except StopIteration:
-                pass
-            pos += 1
-            continue
 
         # Change in brace level.
         if char == "{":
