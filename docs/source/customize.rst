@@ -95,11 +95,13 @@ decoding regular text fields:
         ],
     )
 
-``@string`` blocks are still transformed. With the normal default parse stack, string references
-are resolved before appended middleware runs, so an excluded entry field also remains unchanged
-when its value came from an ``@string`` definition. Excluded values are preserved verbatim, which
-keeps plain identifiers containing a literal ``~`` intact; LaTeX escapes in those fields are not
-decoded.
+``@string`` blocks are still transformed. With the default parse stack, a field that is a single
+``@string`` reference is resolved before appended middleware runs, so it keeps the string's
+original value. This does not hold for a ``#`` concatenation, which is not resolved by default
+and so uses the transformed ``@string`` once written, or for a reference to an ``@string`` already
+transformed by an earlier ``parse_string(..., library=...)`` call. Excluded values are preserved
+verbatim, which keeps plain identifiers containing a literal ``~`` intact; LaTeX escapes in those
+fields are not decoded.
 
 .. _middleware_references:
 

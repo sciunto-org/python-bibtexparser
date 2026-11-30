@@ -40,6 +40,8 @@ class _PyStringTransformerMiddleware(BlockMiddleware, abc.ABC):
             allow_parallel_execution=allow_parallel_execution,
             allow_inplace_modification=allow_inplace_modification,
         )
+        if isinstance(exclude_fields, str):
+            raise TypeError("exclude_fields must be a collection of field keys, not a str")
         self._exclude_fields = {field.casefold() for field in exclude_fields}
 
     @abc.abstractmethod
