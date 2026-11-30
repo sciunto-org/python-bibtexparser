@@ -23,6 +23,11 @@ from .names import NameParts
 logger = logging.getLogger(__name__)
 
 
+def _ampersand_repl(node) -> str:
+    """Keep a literal '&' in text, and pylatexenc's alignment spacing in math."""
+    return "   " if node.parsing_state.in_math_mode else "&"
+
+
 class _PyStringTransformerMiddleware(BlockMiddleware, abc.ABC):
     """Abstract utility class allowing to modify python-strings"""
 
@@ -204,7 +209,8 @@ class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
                     MacroTextSpec("url", simplify_repl="%s")
                 ],
                 # Bibliographic values often contain literal '&', not tabular alignment.
-                specials=[SpecialsTextSpec("&", "&")],
+                # Math is kept verbatim by default; only decoded math needs the (slower) callable.
+                specials=[SpecialsTextSpec("&", "&" if keep_math_mode else _ampersand_repl)],
             )
 
             decoder = LatexNodes2Text(
