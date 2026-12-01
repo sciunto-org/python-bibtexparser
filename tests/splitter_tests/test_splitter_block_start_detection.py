@@ -61,7 +61,7 @@ from bibtexparser.splitter import Splitter
             id="at_sign_followed_by_brace",
         ),
         pytest.param(
-            '@article{test, title = "BibTeX entries start with @article{"}',
+            '@article{test, title = "BibTeX entries start with @article{}"}',
             "test",
             "title",
             "@article{",
