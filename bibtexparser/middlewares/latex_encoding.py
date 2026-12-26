@@ -1,10 +1,12 @@
 import abc
 import logging
 import re
+import unicodedata
 
 import pylatexenc
 from pylatexenc.latex2text import LatexNodes2Text
 from pylatexenc.latex2text import MacroTextSpec
+from pylatexenc.latex2text._defaultspecs import unicode_accents_list
 from pylatexenc.latexencode import RULE_CALLABLE
 from pylatexenc.latexencode import RULE_REGEX
 from pylatexenc.latexencode import UnicodeToLatexConversionRule
@@ -207,6 +209,47 @@ class LatexEncodingMiddleware(_PyStringTransformerMiddleware):
             return python_string, str(e)
 
 
+# TEMPORARY guard, to be removed once fixed in pylatexenc (and the fixed version required):
+#   pylatexenc (seen in 2.10 and 2.11) puts the accent of an accent macro on *every*
+#   character of its argument, including the combining marks left by a nested accent macro.
+#   The decoded text thus doubles with every nesting level: `\'{\'{...x...}}`, nested 30
+#   times, is ~120 characters of bibtex decoding to 2^30 characters, exhausting the memory.
+#   The macros below put the accent only once per base character instead.
+def _accent(text: str, combining: str) -> str:
+    """Put the combining mark on every character of `text`, but not on combining marks."""
+    accented = []
+    cluster = ""
+    for char in text:
+        if cluster and not unicodedata.combining(char):
+            accented.append(unicodedata.normalize("NFC", cluster + combining))
+            cluster = ""
+        # As pylatexenc: the accent replaces the dot of the dotless i and j
+        cluster += {
+            "\N{LATIN SMALL LETTER DOTLESS I}": "i",
+            "\N{LATIN SMALL LETTER DOTLESS J}": "j",
+        }.get(char, char)
+    if cluster:
+        accented.append(unicodedata.normalize("NFC", cluster + combining))
+    return "".join(accented)
+
+
+def _accent_macros() -> list[MacroTextSpec]:
+    """Replacements for the accent macros of pylatexenc (see TEMPORARY guard above)."""
+
+    def spec(name: str, combining: str) -> MacroTextSpec:
+        """The replacement for the accent macro `name`, which adds the `combining` mark."""
+
+        def accented_argument(node, l2tobj):
+            """The decoded argument of the macro, with the accent on it."""
+            # As pylatexenc: an accent without argument is put on a space
+            text = l2tobj.nodelist_to_text(node.nodeargs[:1]).strip() if node.nodeargs else " "
+            return _accent(text, combining)
+
+        return MacroTextSpec(name, accented_argument)
+
+    return [spec(name, combining) for name, combining in unicode_accents_list]
+
+
 class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
     """Latex-Decodes all strings in the library"""
 
@@ -247,7 +290,9 @@ class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
                 prepend=True,
                 macros=[
                     # Do not wrap urls in '< ... >'
-                    MacroTextSpec("url", simplify_repl="%s")
+                    MacroTextSpec("url", simplify_repl="%s"),
+                    # TEMPORARY, see `_accent_macros`
+                    *_accent_macros(),
                 ],
             )
 
