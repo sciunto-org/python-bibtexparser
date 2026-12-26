@@ -636,8 +636,8 @@ def test_parse_string_into_existing_library_only_processes_referenced_strings():
         library=library,
     )
 
-    # Keys mentioned in the new content: a superset of the actual references.
-    assert seen_strings == ["s7", "s8", "s9", "s10"]
+    # Not s8, which is only mentioned in an enclosed literal.
+    assert seen_strings == ["s7", "s9", "s10"]
     assert library.entries_dict["second"]["author"] == "value 7"
     assert len(library.strings) == 50
     assert library.failed_blocks == []

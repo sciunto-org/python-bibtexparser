@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 #: Marks a seeded copy of a pre-existing `@string`, dropped before merging back.
 _PREEXISTING_STRING_KEY = "bibtexparser_preexisting_string"
 
+#: Seeding a pre-existing `@string` takes roughly as long as looking for
+#: string references in this many new values.
+_SEEDING_COST_IN_VALUES = 20
+
 #: What a string reference may consist of: anything but whitespace, delimiters and `#`.
 _REFERENCE_TOKEN = re.compile(r"[^\s#{}\",=]+")
 
@@ -195,8 +199,8 @@ def parse_string(
           blocks already contained in the passed library are left untouched
           (they were already transformed when they were parsed);
         - ``@string`` blocks already contained in the passed library are visible
-          to the parse stack if ``bibtex_str`` mentions their key, i.e. string
-          references in ``bibtex_str`` resolve against them
+          to the parse stack if ``bibtex_str`` mentions their key (others may or
+          may not be), i.e. string references in ``bibtex_str`` resolve against them
           (unless ``bibtex_str`` redefines the same key);
         - keys defined both in the passed library and in ``bibtex_str``
           do not raise, but yield ``DuplicateBlockKeyBlock`` instances
@@ -252,7 +256,8 @@ def _potential_string_references(parsed: Library) -> set[str]:
     """Everything in the values of a freshly split library that may reference a string.
 
     This is a superset of the actual (lower-cased) references: the values are still
-    enclosed, and no attempt is made to tell references from the text within enclosings.
+    enclosed, and for concatenations (i.e. values with a `#`), no attempt is made to
+    tell references from the text within enclosings.
     """
     values = [field.value for entry in parsed.entries for field in entry.fields]
     values.extend(string.value for string in parsed.strings)
@@ -261,8 +266,13 @@ def _potential_string_references(parsed: Library) -> set[str]:
     for value in values:
         if not isinstance(value, str):
             continue
+        value = value.strip()
+        # The vast majority of values is a single enclosed literal, which
+        #   references nothing: skip these, as tokenizing them is slow in large files.
+        if value[:1] in ("{", '"') and "#" not in value:
+            continue
         value = value.lower()
-        references.add(value.strip())
+        references.add(value)
         references.update(_REFERENCE_TOKEN.findall(value))
     return references
 
@@ -272,27 +282,34 @@ def _seed_preexisting_strings(parsed: Library, library: Library | None) -> list[
 
     Copies (never the originals, which must not be transformed again) of the
     strings of ``library`` are added to ``parsed``, unless the newly parsed
-    content redefines the same key or cannot reference it (i.e., the key occurs
-    in none of its values). The copies are tagged so that they can be
+    content redefines the same key. Strings which the newly parsed content cannot
+    reference (i.e., the key occurs in none of its values) are left out if
+    finding them is faster than seeding them. The copies are tagged so that they can be
     dropped again before merging the parsed blocks back into ``library``.
 
     :param parsed: The freshly split library, modified in place.
     :param library: The pre-existing library, or ``None``.
     :return: The seeded (tagged) string copies.
     """
-    if library is None:
+    if library is None or not library.strings:
         return []
 
     # Bibtex string keys are case-insensitive, hence compare in lower case.
     redefined = {key.lower() for key in parsed.strings_dict}
     # Seeding (copying and transforming) all strings on every call makes parsing
     #   into a library with many strings slow, hence leave out the unreferenced ones.
-    wanted = _potential_string_references(parsed) - redefined
-    if not wanted:
-        return []
+    #   Finding these requires a look at every new value, which in turn is the slower
+    #   option if there are far more new values than strings: then, seed all strings.
+    num_new_values = sum(len(entry.fields) for entry in parsed.entries) + len(parsed.strings)
+    wanted = None  # i.e., all
+    if len(library.strings) * _SEEDING_COST_IN_VALUES >= num_new_values:
+        wanted = _potential_string_references(parsed) - redefined
+        if not wanted:
+            return []
     seeds = []
     for string in library.strings:
-        if string.key.lower() not in wanted:
+        key = string.key.lower()
+        if key in redefined or (wanted is not None and key not in wanted):
             continue
         seed = deepcopy(string)
         seed.set_parser_metadata(_PREEXISTING_STRING_KEY, True)
