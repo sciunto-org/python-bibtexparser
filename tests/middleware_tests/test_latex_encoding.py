@@ -74,6 +74,21 @@ def test_latex_special_chars_decoding(latex_string, expected_decoded_string):
     [
         pytest.param("Kristoffer Høgsbro Rose", r"Kristoffer H{\o}gsbro Rose", id=r"\o{}"),
         pytest.param(r"Einstein $ e=m_c^2 $", r"Einstein $ e=m_c^2 $", id=r"Keep math mode"),
+        pytest.param(
+            r"$x_1$ 50% & café $y_2$",
+            r"$x_1$ 50\% \& caf\'e $y_2$",
+            id="Encode prose between inline formulas",
+        ),
+        pytest.param(
+            r"$$x_1$$ 50% $$y_2$$",
+            r"$$x_1$$ 50\% $$y_2$$",
+            id="Encode prose between display formulas",
+        ),
+        pytest.param(
+            r"$x = \$5 + y_1$ & $z$",
+            r"$x = \$5 + y_1$ \& $z$",
+            id="Ignore escaped dollars within formulas",
+        ),
         pytest.param(r"I payed $10", r"I payed \$10", id=r"Escape $"),
         pytest.param(
             r"See https://mweiss.ch",
