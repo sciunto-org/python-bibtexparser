@@ -14,6 +14,7 @@ from bibtexparser import write_file
 from bibtexparser import write_string
 from bibtexparser.entrypoint import LARGE_LIBRARY_WARNING_THRESHOLD
 from bibtexparser.library import Library
+from bibtexparser.middlewares import BlockMiddleware
 from bibtexparser.middlewares import MonthAbbreviationMiddleware
 from bibtexparser.middlewares import RemoveEnclosingMiddleware
 from bibtexparser.middlewares import SeparateCoAuthors
@@ -613,3 +614,30 @@ def test_parse_string_generator_append_middleware_warns_on_duplicate_type():
 
     assert any("already in the default parse_stack" in str(warning.message) for warning in w)
     assert library.entries[0]["title"] == "T"
+
+
+def test_parse_string_into_existing_library_only_processes_referenced_strings():
+    """Regression test: all pre-existing strings were copied and transformed on every call.
+
+    That made parsing many small chunks into a library with many strings take quadratic time.
+    """
+    library = parse_string("".join(f"@string{{s{i} = {{value {i}}}}}\n" for i in range(50)))
+
+    seen_strings = []
+
+    class _RecordStrings(BlockMiddleware):
+        def transform_string(self, string, library):
+            seen_strings.append(string.key)
+            return string
+
+    parse_string(
+        '@article{second, author = S7, title = {s8}, note = s9 # " and " # s10}',
+        append_middleware=[_RecordStrings()],
+        library=library,
+    )
+
+    # Not s8, which is only mentioned in an enclosed literal.
+    assert seen_strings == ["s7", "s9", "s10"]
+    assert library.entries_dict["second"]["author"] == "value 7"
+    assert len(library.strings) == 50
+    assert library.failed_blocks == []
