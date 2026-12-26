@@ -265,3 +265,22 @@ def test_transformed_months_keep_value_and_enclosing():
     assert abbreviations.entries_dict["a"].fields_dict["month"].enclosing == "no-enclosing"
     assert abbreviations.entries_dict["b"].fields_dict["month"].value == "jan"
     assert abbreviations.entries_dict["b"].fields_dict["month"].enclosing == "no-enclosing"
+
+
+def test_digit_strings_which_are_no_int_do_not_raise():
+    """Regression test: `int()` rejects some digit-only strings, which crashed the parsing.
+
+    These are numbers beyond the interpreter's int-string conversion limit
+    and digit characters without a decimal value.
+    """
+    for value in ("1" * 5000, "²"):
+        for middleware in (
+            MonthLongStringMiddleware,
+            MonthAbbreviationMiddleware,
+            MonthIntMiddleware,
+        ):
+            library = bibtexparser.parse_string(
+                f"@article{{a,\n month = {{{value}}}\n}}", append_middleware=[middleware()]
+            )
+            assert library.failed_blocks == []
+            assert library.entries[0]["month"] == value
