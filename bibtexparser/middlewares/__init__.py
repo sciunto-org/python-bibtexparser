@@ -1,6 +1,7 @@
 from bibtexparser.middlewares.enclosing import AddEnclosingMiddleware
 from bibtexparser.middlewares.enclosing import RemoveEnclosingMiddleware
 from bibtexparser.middlewares.fieldkeys import NormalizeFieldKeys
+from bibtexparser.middlewares.interpolate import InsertStringReferencesMiddleware
 from bibtexparser.middlewares.interpolate import ResolveStringReferencesMiddleware
 from bibtexparser.middlewares.latex_encoding import LatexDecodingMiddleware
 from bibtexparser.middlewares.latex_encoding import LatexEncodingMiddleware
@@ -28,6 +29,7 @@ from .parsestack import default_unparse_stack
 __all__ = [
     "AddEnclosingMiddleware",
     "BlockMiddleware",
+    "InsertStringReferencesMiddleware",
     "LatexDecodingMiddleware",
     "LatexEncodingMiddleware",
     "LibraryMiddleware",
