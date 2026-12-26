@@ -183,8 +183,8 @@ class LatexEncodingMiddleware(_PyStringTransformerMiddleware):
                 conversion_rules.append(
                     UnicodeToLatexConversionRule(
                         rule_type=RULE_REGEX,
-                        # keep math mode parts as is
-                        rule=[(re.compile(r"(?<!\\)(\$.*[^\\]\$)"), r"\1")],
+                        # Stop at the first unescaped matching delimiter ($ or $$).
+                        rule=[(re.compile(r"(?<!\\)(\${1,2}).+?(?<!\\)\1"), r"\g<0>")],
                     )
                 )
             if enclose_urls is True:
