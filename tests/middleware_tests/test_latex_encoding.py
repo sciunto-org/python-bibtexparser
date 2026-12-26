@@ -253,3 +253,40 @@ def _entry_with_latex_string(latex_string, enclosing=None):
             )
         ],
     )
+
+
+def test_nested_accents_do_not_blow_up_decoding():
+    """Regression test: nested accent macros doubled the decoded text with every level.
+
+    pylatexenc accents every character of an accent macro's argument, including the
+    combining marks of nested accents. 24 levels yielded 16M characters (exhausting the
+    memory a few levels later). See the temporary guard in the latex_encoding module.
+    """
+    depth = 24
+    library = bibtexparser.parse_string(
+        "@article{a, title = {" + "\\'{" * depth + "xq" + "}" * depth + "}}",
+        append_middleware=[LatexDecodingMiddleware()],
+    )
+    assert library.failed_blocks == []
+    # One combining acute accent per level on each of the two characters
+    assert library.entries[0]["title"] == "x" + "\u0301" * depth + "q" + "\u0301" * depth
+
+
+@pytest.mark.parametrize(
+    "latex_string, expected_decoded_string",
+    [
+        pytest.param(r"\'{e}", "é", id="braced argument"),
+        pytest.param(r"\'e", "é", id="unbraced argument"),
+        pytest.param(r"\'{\i}", "í", id="dotless i"),
+        pytest.param(r"\'{ab}", "áb\u0301", id="several characters"),
+        pytest.param(r"\'{\"{u}}", "ǘ", id="nested, composable"),
+        pytest.param(r"\c{\'{c}}", "ḉ", id="nested, different accents"),
+        pytest.param(r"\'{}", "", id="empty argument"),
+        pytest.param(r"\vec{x}", "x\u20d7", id="math accent"),
+    ],
+)
+def test_accent_decoding(latex_string, expected_decoded_string):
+    """The accent macros keep decoding as with plain pylatexenc."""
+    library = Library([_entry_with_latex_string(latex_string)])
+    transformed = LatexDecodingMiddleware(allow_inplace_modification=True).transform(library)
+    assert transformed.entries[0]["tested_field"] == expected_decoded_string
