@@ -1,3 +1,4 @@
+import re
 from copy import deepcopy
 from typing import Optional
 
@@ -12,6 +13,7 @@ from .model import String
 
 VAL_SEP = " = "
 PARSING_FAILED_COMMENT = "% WARNING Parsing failed for the following {n} lines."
+_PARENTHESIZED_COMMENT = re.compile(r"@\s*comment\s*\((.*)\)", re.IGNORECASE | re.DOTALL)
 
 
 def _treat_entry(block: Entry, bibtex_format) -> list[str]:
@@ -57,6 +59,11 @@ def _treat_impl_comment(block: ImplicitComment, bibtex_format: "BibtexFormat") -
 
 
 def _treat_expl_comment(block: ExplicitComment, bibtex_format: "BibtexFormat") -> list[str]:
+    original = _PARENTHESIZED_COMMENT.fullmatch(block.raw or "")
+    if original is not None and original.group(1).strip() == block.comment:
+        # A literal closing brace is valid in a parenthesized comment but would
+        # end a braced comment early. Do not rely on the old syntax after an edit.
+        return ["@comment(", block.comment, ")\n"]
     return ["@comment{", block.comment, "}\n"]
 
 

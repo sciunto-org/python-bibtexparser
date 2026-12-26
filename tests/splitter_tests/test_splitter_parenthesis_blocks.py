@@ -207,3 +207,32 @@ def test_parse_and_write_roundtrip():
     written = bibtexparser.write_string(library)
     assert "@article{test2002," in written
     assert bibtexparser.parse_string(written).entries[0].key == "test2002"
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "Export note: a closing brace } is literal here.",
+        "Export note with {a nested )} and a literal }\non the second line",
+    ],
+)
+def test_write_parenthesized_comment_with_literal_brace(comment: str):
+    """Do not split an explicit comment when it is written and re-read."""
+    library = bibtexparser.parse_string(
+        f"@Comment ({comment})\n@article{{example,title={{Sample}}}}"
+    )
+
+    reparsed = bibtexparser.parse_string(bibtexparser.write_string(library))
+    assert [type(block) for block in reparsed.blocks] == [ExplicitComment, Entry]
+    assert reparsed.comments[0].comment == comment
+    assert reparsed.entries[0].key == "example"
+
+
+def test_write_edited_parenthesized_comment():
+    """An edited comment need not fit its original delimiters."""
+    library = bibtexparser.parse_string("@comment(original)")
+    library.comments[0].comment = "Edited: closing parenthesis ) is literal."
+
+    reparsed = bibtexparser.parse_string(bibtexparser.write_string(library))
+    assert [type(block) for block in reparsed.blocks] == [ExplicitComment]
+    assert reparsed.comments[0].comment == library.comments[0].comment
