@@ -1,5 +1,6 @@
 import codecs
 import logging
+import re
 import warnings
 from collections.abc import Iterable
 from copy import deepcopy
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 #: Marks a seeded copy of a pre-existing `@string`, dropped before merging back.
 _PREEXISTING_STRING_KEY = "bibtexparser_preexisting_string"
+
+#: What a string reference may consist of: anything but whitespace, delimiters and `#`.
+_REFERENCE_TOKEN = re.compile(r"[^\s#{}\",=]+")
 
 #: Number of blocks from which on `write_string`/`write_file` warn if the unparse
 #: stack deep-copies blocks. Copying costs roughly 30-60 µs per entry, i.e. it
@@ -191,8 +195,9 @@ def parse_string(
           blocks already contained in the passed library are left untouched
           (they were already transformed when they were parsed);
         - ``@string`` blocks already contained in the passed library are visible
-          to the parse stack, i.e. string references in ``bibtex_str`` resolve
-          against them (unless ``bibtex_str`` redefines the same key);
+          to the parse stack if ``bibtex_str`` mentions their key, i.e. string
+          references in ``bibtex_str`` resolve against them
+          (unless ``bibtex_str`` redefines the same key);
         - keys defined both in the passed library and in ``bibtex_str``
           do not raise, but yield ``DuplicateBlockKeyBlock`` instances
           (see ``library.failed_blocks``), just like duplicates within a single string.
@@ -243,12 +248,32 @@ def _restore_enclosing(string: String) -> None:
     string.value = f'"{value}"' if enclosing == '"' else f"{{{value}}}"
 
 
+def _potential_string_references(parsed: Library) -> set[str]:
+    """Everything in the values of a freshly split library that may reference a string.
+
+    This is a superset of the actual (lower-cased) references: the values are still
+    enclosed, and no attempt is made to tell references from the text within enclosings.
+    """
+    values = [field.value for entry in parsed.entries for field in entry.fields]
+    values.extend(string.value for string in parsed.strings)
+
+    references = set()
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        value = value.lower()
+        references.add(value.strip())
+        references.update(_REFERENCE_TOKEN.findall(value))
+    return references
+
+
 def _seed_preexisting_strings(parsed: Library, library: Library | None) -> list[String]:
     """Make the ``@string`` blocks of an existing library visible to the parse stack.
 
     Copies (never the originals, which must not be transformed again) of the
     strings of ``library`` are added to ``parsed``, unless the newly parsed
-    content redefines the same key. The copies are tagged so that they can be
+    content redefines the same key or cannot reference it (i.e., the key occurs
+    in none of its values). The copies are tagged so that they can be
     dropped again before merging the parsed blocks back into ``library``.
 
     :param parsed: The freshly split library, modified in place.
@@ -260,9 +285,14 @@ def _seed_preexisting_strings(parsed: Library, library: Library | None) -> list[
 
     # Bibtex string keys are case-insensitive, hence compare in lower case.
     redefined = {key.lower() for key in parsed.strings_dict}
+    # Seeding (copying and transforming) all strings on every call makes parsing
+    #   into a library with many strings slow, hence leave out the unreferenced ones.
+    wanted = _potential_string_references(parsed) - redefined
+    if not wanted:
+        return []
     seeds = []
-    for key, string in library.strings_dict.items():
-        if key.lower() in redefined:
+    for string in library.strings:
+        if string.key.lower() not in wanted:
             continue
         seed = deepcopy(string)
         seed.set_parser_metadata(_PREEXISTING_STRING_KEY, True)
