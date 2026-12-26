@@ -3,6 +3,7 @@
 Note: All encoding/decoding is done using the pylatexenc library.
 Thus, we merely test that the middleware is correctly configured."""
 
+import re
 from copy import deepcopy
 
 import pytest
@@ -253,3 +254,45 @@ def _entry_with_latex_string(latex_string, enclosing=None):
             )
         ],
     )
+
+
+@pytest.mark.parametrize(
+    "human_string, expected_latex_string",
+    [
+        pytest.param("http://localhost", "http://localhost", id="http without dot"),
+        pytest.param("www.localhost", "www.localhost", id="www without second dot"),
+        pytest.param("wwwa.b", r"\url{wwwa.b}", id="any char after www"),
+        pytest.param("www\na.b", "www\na.b", id="no newline after www"),
+        pytest.param("http://a b.c", "http://a b.c", id="dot after whitespace"),
+        pytest.param("http://http://a.b c", r"\url{http://http://a.b} c", id="repeated prefix"),
+        pytest.param("http://www a.b", r"http://\url{www a.b}", id="www after dot-free http"),
+        pytest.param("(see https://a.b)", r"(see \url{https://a.b)}", id="up to next whitespace"),
+    ],
+)
+def test_url_enclosing_edge_cases(human_string, expected_latex_string):
+    """The url detection behaves like the `https?://\\S*\\.\\S*` and `www.\\S*\\.\\S*` patterns."""
+    library = Library([_entry_with_latex_string(human_string)])
+    transformed = LatexEncodingMiddleware(allow_inplace_modification=True).transform(library)
+    assert transformed.entries[0]["tested_field"] == expected_latex_string
+
+
+def test_url_enclosing_scans_dot_free_run_only_once(monkeypatch):
+    """Regression test: values with many url prefixes but no dot took quadratic time."""
+    from bibtexparser.middlewares import latex_encoding
+
+    searches = []
+
+    class _CountingWhitespace:
+        @staticmethod
+        def search(string, pos):
+            searches.append(pos)
+            return re.compile(r"\s").search(string, pos)
+
+    monkeypatch.setattr(latex_encoding, "_WHITESPACE", _CountingWhitespace)
+
+    value = "www" * 100 + " " + "http://" * 100
+    library = Library([_entry_with_latex_string(value)])
+    transformed = LatexEncodingMiddleware(allow_inplace_modification=True).transform(library)
+
+    assert transformed.entries[0]["tested_field"] == value
+    assert len(searches) == 2  # One per whitespace-free run

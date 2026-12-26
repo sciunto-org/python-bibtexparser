@@ -5,6 +5,7 @@ import re
 import pylatexenc
 from pylatexenc.latex2text import LatexNodes2Text
 from pylatexenc.latex2text import MacroTextSpec
+from pylatexenc.latexencode import RULE_CALLABLE
 from pylatexenc.latexencode import RULE_REGEX
 from pylatexenc.latexencode import UnicodeToLatexConversionRule
 from pylatexenc.latexencode import UnicodeToLatexEncoder
@@ -90,6 +91,58 @@ class _PyStringTransformerMiddleware(BlockMiddleware, abc.ABC):
         return string
 
 
+_WHITESPACE = re.compile(r"\s")
+
+
+class _UrlEnclosingRule:
+    """Encoder rule wrapping urls in `\\url{...}`.
+
+    A url is what the patterns `https?://\\S*\\.\\S*` and `www.\\S*\\.\\S*` match: one of
+    the prefixes, followed by a whitespace-free run containing a dot.
+
+    The encoder asks for a match at every position of the string. Matching the patterns
+    as regexes scans the whole run on each of these calls, which takes quadratic time on
+    values with many url prefixes but no dot (e.g. `"www" * 100_000`). This rule
+    remembers the last dot-free stretch instead, so that every run is scanned only once.
+    """
+
+    def __init__(self):
+        # (string, start, end) of the last scanned dot-free stretch, ending in a whitespace
+        #   or at the end of the string. Read and replaced as a whole, and only trusted for
+        #   the very same string instance, so that sharing it between threads is safe.
+        self._dot_free = ("", 0, 0)
+
+    @staticmethod
+    def _prefix_end(s: str, pos: int) -> int | None:
+        """Index right after the url prefix starting at `pos`, if any."""
+        if s.startswith("http", pos):
+            if s.startswith("://", pos + 4):
+                return pos + 7
+            if s.startswith("s://", pos + 4):
+                return pos + 8
+        # `www`, then any character but a newline
+        if s.startswith("www", pos) and pos + 3 < len(s) and s[pos + 3] != "\n":
+            return pos + 4
+        return None
+
+    def __call__(self, s: str, pos: int) -> tuple[int, str] | None:
+        """The number of characters consumed and their replacement, if a url starts at `pos`."""
+        prefix_end = self._prefix_end(s, pos)
+        if prefix_end is None:
+            return None
+
+        string, start, end = self._dot_free
+        if string is s and start <= prefix_end <= end:
+            return None
+
+        whitespace = _WHITESPACE.search(s, prefix_end)
+        url_end = len(s) if whitespace is None else whitespace.start()
+        if s.find(".", prefix_end, url_end) < 0:
+            self._dot_free = (s, prefix_end, url_end)
+            return None
+        return url_end - pos, f"\\url{{{s[pos:url_end]}}}"
+
+
 class LatexEncodingMiddleware(_PyStringTransformerMiddleware):
     """Latex-Encodes all strings in the library"""
 
@@ -134,13 +187,7 @@ class LatexEncodingMiddleware(_PyStringTransformerMiddleware):
                 )
             if enclose_urls is True:
                 conversion_rules.append(
-                    UnicodeToLatexConversionRule(
-                        rule_type=RULE_REGEX,
-                        rule=[
-                            (re.compile(r"(https?://\S*\.\S*)"), r"\\url{\1}"),
-                            (re.compile(r"(www.\S*\.\S*)"), r"\\url{\1}"),
-                        ],
-                    )
+                    UnicodeToLatexConversionRule(rule_type=RULE_CALLABLE, rule=_UrlEnclosingRule())
                 )
 
             conversion_rules.append("defaults")
