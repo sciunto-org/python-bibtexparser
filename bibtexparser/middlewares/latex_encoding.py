@@ -6,6 +6,7 @@ import unicodedata
 import pylatexenc
 from pylatexenc.latex2text import LatexNodes2Text
 from pylatexenc.latex2text import MacroTextSpec
+from pylatexenc.latex2text import SpecialsTextSpec
 from pylatexenc.latex2text._defaultspecs import unicode_accents_list
 from pylatexenc.latexencode import RULE_CALLABLE
 from pylatexenc.latexencode import RULE_REGEX
@@ -294,6 +295,8 @@ class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
                     # TEMPORARY, see `_accent_macros`
                     *_accent_macros(),
                 ],
+                # Bibliographic values often contain literal '&', not tabular alignment.
+                specials=[SpecialsTextSpec("&", "&")],
             )
 
             decoder = LatexNodes2Text(
