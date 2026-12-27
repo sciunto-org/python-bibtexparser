@@ -16,7 +16,7 @@ from tests.resources import VALID_BIBTEX_SNIPPETS
         pytest.param("""@article{article1,""", id="entry_without_field_and_closing_brace"),
         pytest.param("""@article{article1""", id="entry_only_with_key_no_comma"),
         pytest.param(
-            """@article{article1, title={title1} author={author1}""",
+            """@article{article1, title={title1} author={author1}}""",
             id="entry_missing_comma_between_fields",
         ),
         pytest.param(
@@ -60,3 +60,14 @@ def test_faulty_block_parsing(bibtex_before: str, faulty_block: str, use_block_a
         assert library.comments[-1].raw == "@comment{This is a comment after a faulty block}"
         assert library.comments[-1].comment == "This is a comment after a faulty block"
         assert library.comments[-1].start_line == len(bibtex_str.splitlines()) - 1
+
+
+def test_missing_comma_preserves_failed_entry():
+    """Keep the entire malformed entry and resume at the next block."""
+    entry = '@article(key, title="A ) in the title"\n year=2024, author={Doe})'
+    library = Splitter(f"{entry}\n@book{{next, year=2025}}").split()
+
+    assert len(library.failed_blocks) == 1
+    assert library.failed_blocks[0].raw == entry
+    assert "comma" in library.failed_blocks[0].error.abort_reason
+    assert [entry.key for entry in library.entries] == ["next"]

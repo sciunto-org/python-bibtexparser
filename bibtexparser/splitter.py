@@ -217,6 +217,7 @@ class Splitter:
 
         # iterate over marks until we find end of field
         while True:
+            previous_mark = self._current_char_index
             next_mark = self._next_mark(accept_eof=False)
 
             # Handle "escape" characters
@@ -247,6 +248,20 @@ class Splitter:
             elif next_mark.group(0) == "}" and not currently_quote_escaped and num_open_curls > 0:
                 num_open_curls -= 1
                 continue
+
+            # A new assignment after a closed value would silently become part of it.
+            elif (
+                next_mark.group(0) == "="
+                and not _is_escaped()
+                and re.fullmatch(
+                    r'["}]\s*[\w:-]+\s*', self.bibstr[previous_mark : next_mark.start()]
+                )
+            ):
+                end_index = self._move_to_closing_delimiter(track_quotes=True)
+                raise BlockAbortedException(
+                    abort_reason="Missing comma between fields.",
+                    end_index=end_index + 1,
+                )
 
             # Check for end of field
             elif next_mark.group(0) == "," and not _is_escaped():

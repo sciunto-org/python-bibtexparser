@@ -80,7 +80,7 @@ def test_entry_type(declared_block_type, expected):
     assert library.entries[0].entry_type == expected
 
 
-@pytest.mark.parametrize("field_value", EDGE_CASE_VALUES)
+@pytest.mark.parametrize("field_value", EDGE_CASE_VALUES + ["https://example.org/?q=a&page=2"])
 @pytest.mark.parametrize("enclosing", ENCLOSINGS)
 def test_field_value(field_value: str, enclosing: str):
     """Test that the field values are correctly parsed.
