@@ -1,10 +1,14 @@
 import abc
 import logging
 import re
+import unicodedata
 
 import pylatexenc
 from pylatexenc.latex2text import LatexNodes2Text
 from pylatexenc.latex2text import MacroTextSpec
+from pylatexenc.latex2text import SpecialsTextSpec
+from pylatexenc.latex2text._defaultspecs import unicode_accents_list
+from pylatexenc.latexencode import RULE_CALLABLE
 from pylatexenc.latexencode import RULE_REGEX
 from pylatexenc.latexencode import UnicodeToLatexConversionRule
 from pylatexenc.latexencode import UnicodeToLatexEncoder
@@ -90,6 +94,58 @@ class _PyStringTransformerMiddleware(BlockMiddleware, abc.ABC):
         return string
 
 
+_WHITESPACE = re.compile(r"\s")
+
+
+class _UrlEnclosingRule:
+    """Encoder rule wrapping urls in `\\url{...}`.
+
+    A url is what the patterns `https?://\\S*\\.\\S*` and `www.\\S*\\.\\S*` match: one of
+    the prefixes, followed by a whitespace-free run containing a dot.
+
+    The encoder asks for a match at every position of the string. Matching the patterns
+    as regexes scans the whole run on each of these calls, which takes quadratic time on
+    values with many url prefixes but no dot (e.g. `"www" * 100_000`). This rule
+    remembers the last dot-free stretch instead, so that every run is scanned only once.
+    """
+
+    def __init__(self):
+        # (string, start, end) of the last scanned dot-free stretch, ending in a whitespace
+        #   or at the end of the string. Read and replaced as a whole, and only trusted for
+        #   the very same string instance, so that sharing it between threads is safe.
+        self._dot_free = ("", 0, 0)
+
+    @staticmethod
+    def _prefix_end(s: str, pos: int) -> int | None:
+        """Index right after the url prefix starting at `pos`, if any."""
+        if s.startswith("http", pos):
+            if s.startswith("://", pos + 4):
+                return pos + 7
+            if s.startswith("s://", pos + 4):
+                return pos + 8
+        # `www`, then any character but a newline
+        if s.startswith("www", pos) and pos + 3 < len(s) and s[pos + 3] != "\n":
+            return pos + 4
+        return None
+
+    def __call__(self, s: str, pos: int) -> tuple[int, str] | None:
+        """The number of characters consumed and their replacement, if a url starts at `pos`."""
+        prefix_end = self._prefix_end(s, pos)
+        if prefix_end is None:
+            return None
+
+        string, start, end = self._dot_free
+        if string is s and start <= prefix_end <= end:
+            return None
+
+        whitespace = _WHITESPACE.search(s, prefix_end)
+        url_end = len(s) if whitespace is None else whitespace.start()
+        if s.find(".", prefix_end, url_end) < 0:
+            self._dot_free = (s, prefix_end, url_end)
+            return None
+        return url_end - pos, f"\\url{{{s[pos:url_end]}}}"
+
+
 class LatexEncodingMiddleware(_PyStringTransformerMiddleware):
     """Latex-Encodes all strings in the library"""
 
@@ -128,19 +184,13 @@ class LatexEncodingMiddleware(_PyStringTransformerMiddleware):
                 conversion_rules.append(
                     UnicodeToLatexConversionRule(
                         rule_type=RULE_REGEX,
-                        # keep math mode parts as is
-                        rule=[(re.compile(r"(?<!\\)(\$.*[^\\]\$)"), r"\1")],
+                        # Stop at the first unescaped matching delimiter ($ or $$).
+                        rule=[(re.compile(r"(?<!\\)(\${1,2}).+?(?<!\\)\1"), r"\g<0>")],
                     )
                 )
             if enclose_urls is True:
                 conversion_rules.append(
-                    UnicodeToLatexConversionRule(
-                        rule_type=RULE_REGEX,
-                        rule=[
-                            (re.compile(r"(https?://\S*\.\S*)"), r"\\url{\1}"),
-                            (re.compile(r"(www.\S*\.\S*)"), r"\\url{\1}"),
-                        ],
-                    )
+                    UnicodeToLatexConversionRule(rule_type=RULE_CALLABLE, rule=_UrlEnclosingRule())
                 )
 
             conversion_rules.append("defaults")
@@ -158,6 +208,47 @@ class LatexEncodingMiddleware(_PyStringTransformerMiddleware):
             return self._encoder.unicode_to_latex(python_string), ""
         except Exception as e:
             return python_string, str(e)
+
+
+# TEMPORARY guard, to be removed once fixed in pylatexenc (and the fixed version required):
+#   pylatexenc (seen in 2.10 and 2.11) puts the accent of an accent macro on *every*
+#   character of its argument, including the combining marks left by a nested accent macro.
+#   The decoded text thus doubles with every nesting level: `\'{\'{...x...}}`, nested 30
+#   times, is ~120 characters of bibtex decoding to 2^30 characters, exhausting the memory.
+#   The macros below put the accent only once per base character instead.
+def _accent(text: str, combining: str) -> str:
+    """Put the combining mark on every character of `text`, but not on combining marks."""
+    accented = []
+    cluster = ""
+    for char in text:
+        if cluster and not unicodedata.combining(char):
+            accented.append(unicodedata.normalize("NFC", cluster + combining))
+            cluster = ""
+        # As pylatexenc: the accent replaces the dot of the dotless i and j
+        cluster += {
+            "\N{LATIN SMALL LETTER DOTLESS I}": "i",
+            "\N{LATIN SMALL LETTER DOTLESS J}": "j",
+        }.get(char, char)
+    if cluster:
+        accented.append(unicodedata.normalize("NFC", cluster + combining))
+    return "".join(accented)
+
+
+def _accent_macros() -> list[MacroTextSpec]:
+    """Replacements for the accent macros of pylatexenc (see TEMPORARY guard above)."""
+
+    def spec(name: str, combining: str) -> MacroTextSpec:
+        """The replacement for the accent macro `name`, which adds the `combining` mark."""
+
+        def accented_argument(node, l2tobj):
+            """The decoded argument of the macro, with the accent on it."""
+            # As pylatexenc: an accent without argument is put on a space
+            text = l2tobj.nodelist_to_text(node.nodeargs[:1]).strip() if node.nodeargs else " "
+            return _accent(text, combining)
+
+        return MacroTextSpec(name, accented_argument)
+
+    return [spec(name, combining) for name, combining in unicode_accents_list]
 
 
 class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
@@ -200,8 +291,12 @@ class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
                 prepend=True,
                 macros=[
                     # Do not wrap urls in '< ... >'
-                    MacroTextSpec("url", simplify_repl="%s")
+                    MacroTextSpec("url", simplify_repl="%s"),
+                    # TEMPORARY, see `_accent_macros`
+                    *_accent_macros(),
                 ],
+                # Bibliographic values often contain literal '&', not tabular alignment.
+                specials=[SpecialsTextSpec("&", "&")],
             )
 
             decoder = LatexNodes2Text(
