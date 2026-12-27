@@ -284,3 +284,25 @@ def test_digit_strings_which_are_no_int_do_not_raise():
             )
             assert library.failed_blocks == []
             assert library.entries[0]["month"] == value
+
+
+def test_whitespace_padded_months_are_transformed():
+    """Month values padded with whitespace (e.g. `month = { jan }`) are still months.
+
+    Bibliography exports commonly pad field values, so the month middlewares
+    must not silently leave such values untransformed.
+    """
+    expectations = (
+        (MonthLongStringMiddleware, {"jan": "January", "January": "January", "1": "January"}),
+        (MonthAbbreviationMiddleware, {"jan": "jan", "January": "jan", "1": "jan"}),
+        (MonthIntMiddleware, {"jan": 1, "January": 1, "1": 1}),
+    )
+    for middleware, expected in expectations:
+        for value, transformed in expected.items():
+            library = bibtexparser.parse_string(
+                f"@article{{a,\n month = {{ {value} }}\n}}",
+                append_middleware=[middleware()],
+            )
+            assert library.entries[0]["month"] == transformed, (
+                f"{middleware.__name__} did not transform {value!r} padded with whitespace"
+            )

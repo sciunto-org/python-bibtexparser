@@ -83,7 +83,10 @@ def _digit_string_to_int(value):
     without a decimal value (e.g. `²`) and numbers beyond the interpreter's limit for
     int-string conversion, neither of which is a month.
     """
-    if not isinstance(value, str) or not value.isdigit():
+    if not isinstance(value, str):
+        return value
+    value = value.strip()
+    if not value.isdigit():
         return value
     try:
         return int(value)
@@ -109,7 +112,7 @@ class MonthLongStringMiddleware(_MonthInterpolator):
 
     # docstr-coverage: inherited
     def resolve_month_field_val(self, month_field: Field):
-        v = month_field.value
+        v = month_field.value.strip() if isinstance(month_field.value, str) else month_field.value
         v = _digit_string_to_int(v)
         if isinstance(v, int):
             if v < 1 or v > 12:
@@ -128,8 +131,7 @@ class MonthLongStringMiddleware(_MonthInterpolator):
                 )
             elif v_lower in _LOWERCASE_FULL:
                 default_casing = _MONTH_ABBREV_TO_FULL[v_lower[:3]]
-                if v != default_casing:
-                    return default_casing, "transformed month casing"
+                return default_casing, "transformed month casing"
 
         # We can't do anything else here
         return month_field.value, "month field unchanged"
@@ -163,7 +165,7 @@ class MonthAbbreviationMiddleware(_MonthInterpolator):
 
     # docstr-coverage: inherited
     def resolve_month_field_val(self, month_field: Field):
-        v = month_field.value
+        v = month_field.value.strip() if isinstance(month_field.value, str) else month_field.value
         v = _digit_string_to_int(v)
         if isinstance(v, int):
             if v < 1 or v > 12:
@@ -174,7 +176,7 @@ class MonthAbbreviationMiddleware(_MonthInterpolator):
             v_lower = v.lower()
             if v_lower in _LOWERCASE_FULL:
                 return v_lower[:3], "transformed full month to abbreviated month"
-            elif v_lower in _MONTH_ABBREV and not v_lower == v:
+            elif v_lower in _MONTH_ABBREV:
                 return v_lower, "use lowercase month abbreviation"
 
         return month_field.value, "month field unchanged"
@@ -205,7 +207,7 @@ class MonthIntMiddleware(_MonthInterpolator):
 
     # docstr-coverage: inherited
     def resolve_month_field_val(self, month_field: Field):
-        v = month_field.value
+        v = month_field.value.strip() if isinstance(month_field.value, str) else month_field.value
         if isinstance(v, str):
             v_lower = v.lower()
             if v_lower in _MONTH_ABBREV:
