@@ -361,3 +361,62 @@ def test_insert_string_references_first_active_definition_order():
     assert "@string{b = {Shared}}" in written
     assert "@string{a =" not in written
     assert "@string{A =" not in written
+
+
+def test_insert_string_references_needs_the_definition_above_the_entry():
+    bibtex = (
+        "@misc{above, note = {Shared}}\n"
+        '@string{shared = "Shared"}\n'
+        "@misc{below, note = {Shared}}"
+    )
+
+    written = write_string(
+        parse_string(bibtex), prepend_middleware=[InsertStringReferencesMiddleware()]
+    )
+
+    above, below = written.split("@string{shared = {Shared}}")
+    assert "note = {Shared}" in above
+    assert "note = shared" in below
+
+
+def test_insert_string_references_used_keeps_strings_of_preambles():
+    bibtex = (
+        '@string{base = "\\newcommand"}\n'
+        '@string{pre = base # "{\\noop}[1]{}"}\n'
+        '@string{unused = "Unused"}\n'
+        '@preamble{"unused" # pre}\n'
+        "@misc{m1, note = {Note}}"
+    )
+
+    written = write_string(
+        parse_string(bibtex),
+        prepend_middleware=[InsertStringReferencesMiddleware(include_strings="used")],
+    )
+
+    assert "@string{base = " in written
+    assert "@string{pre = " in written
+    assert "@string{unused" not in written
+
+
+def test_insert_string_references_except_common_keeps_months_with_another_value():
+    bibtex = (
+        '@string{jan = "Janvier"}\n'
+        '@string{feb = "February"}\n'
+        '@string{MAR = "March"}\n'
+        '@string{mar = "Mars"}\n'
+        "@misc{m1, month = {Janvier}}\n"
+        "@misc{m2, month = {February}}"
+    )
+
+    written = write_string(
+        parse_string(bibtex),
+        prepend_middleware=[InsertStringReferencesMiddleware(include_strings="except_common")],
+    )
+
+    assert "@string{jan = {Janvier}}" in written
+    assert "month = jan" in written
+    assert "@string{feb" not in written
+    assert "month = feb" in written
+    # A style only knows the standard value, so both definitions of the key stay.
+    assert "@string{MAR = {March}}" in written
+    assert "@string{mar = {Mars}}" in written

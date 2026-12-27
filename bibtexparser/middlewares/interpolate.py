@@ -12,10 +12,9 @@ from bibtexparser.model import String
 from .enclosing import REMOVED_ENCLOSING_KEY
 from .enclosing import _unescaped
 from .middleware import LibraryMiddleware
-from .month import _MONTH_ABBREV
+from .month import _MONTH_ABBREV_TO_FULL
 
 _STRING_DEFINITION_STRATEGIES = ("all", "used", "except_common", "except_excluded")
-_COMMON_STRING_KEYS = frozenset(_MONTH_ABBREV)
 _REFERENCE_TOKEN = re.compile(r"[^\s#{}\",=]+")
 _UNENCLOSED_DELIMS = re.compile(r"\\[\\{}\"]|[{}\"]")
 
@@ -128,9 +127,26 @@ def _is_valid_string_key(key: str) -> bool:
     return (len(key) - len(key.rstrip("\\"))) % 2 == 0
 
 
+def _common_string_keys(library: Library) -> set[str]:
+    """Month abbreviations whose ``@string`` definitions, if any, all hold the standard value."""
+    custom = {
+        string.key.lower()
+        for string in library.strings
+        if string.enclosing == "no-enclosing"
+        or string.value != _MONTH_ABBREV_TO_FULL.get(string.key.lower())
+    }
+    return set(_MONTH_ABBREV_TO_FULL) - custom
+
+
 def _collect_used_string_keys(library: Library, effective_strings: dict[str, String]) -> set[str]:
-    """Collect lower-cased ``@string`` keys referenced by entries, transitively via strings."""
+    """Collect lower-cased ``@string`` keys referenced by entries and preambles.
+
+    References in the values of the collected strings are followed.
+    """
     pending: set[str] = set()
+    for preamble in library.preambles:
+        if isinstance(preamble.value, str):
+            pending.update(_extract_references(preamble.value))
     for entry in library.entries:
         for field in entry.fields:
             if isinstance(field.value, str) and field.enclosing == "no-enclosing":
@@ -157,6 +173,9 @@ class InsertStringReferencesMiddleware(LibraryMiddleware):
     ``field.enclosing = "no-enclosing"`` so that :class:`AddEnclosingMiddleware`
     writes it as a bare BibTeX string reference.
 
+    BibTeX only knows the strings defined above an entry. A field is thus only
+    replaced if the ``@string`` block comes before the entry in the library.
+
     When multiple active ``@string`` definitions share the same value, the first
     definition in the library wins. When multiple definitions share the same key
     (case-insensitively), the later definition wins, matching
@@ -167,11 +186,12 @@ class InsertStringReferencesMiddleware(LibraryMiddleware):
     eligible for substitution in entry fields):
 
     - ``"all"``: keep all ``@string`` definitions (default).
-    - ``"used"``: keep only ``@string`` definitions referenced by entries
-      (including pre-existing unenclosed references and transitive references
-      from kept ``@string`` blocks).
-    - ``"except_common"``: keep all ``@string`` definitions except the standard
-      BibTeX month abbreviations (``jan`` through ``dec``).
+    - ``"used"``: keep only ``@string`` definitions referenced by entries or
+      preambles (including pre-existing unenclosed references and transitive
+      references from kept ``@string`` blocks).
+    - ``"except_common"``: keep all ``@string`` definitions except the BibTeX
+      month abbreviations (``jan`` through ``dec``) with their standard value,
+      e.g. ``January``.
     - ``"except_excluded"``: keep all ``@string`` definitions except the keys
       passed in ``excluded_strings``.
 
@@ -223,70 +243,69 @@ class InsertStringReferencesMiddleware(LibraryMiddleware):
     def metadata_key(cls) -> str:
         return "InsertStringReferences"
 
-    def _should_keep_string(
-        self, string: String, used_keys: set[str], effective_strings: dict[str, String]
-    ) -> bool:
-        key_lower = string.key.lower()
-        if self._include_strings == "all":
-            return True
-        if self._include_strings == "used":
-            return key_lower in used_keys and string is effective_strings.get(key_lower)
-        if self._include_strings == "except_common":
-            return key_lower not in _COMMON_STRING_KEYS
-        return key_lower not in self._excluded_strings
-
     # docstr-coverage: inherited
     def transform(self, library: Library) -> Library:
         if not self.allow_inplace_modification:
             library = deepcopy(library)
 
-        # BibTeX string keys are case-insensitive; later definitions win and
-        # take their position in library order.
-        effective_strings: dict[str, String] = {}
-        for string in library.strings:
-            key_lower = string.key.lower()
-            effective_strings.pop(key_lower, None)
-            effective_strings[key_lower] = string
+        # BibTeX string keys are case-insensitive; later definitions win.
+        effective_strings: dict[str, String] = {
+            block.key.lower(): block for block in library.blocks if isinstance(block, String)
+        }
 
+        # BibTeX reads a file from top to bottom, so an entry can only refer to
+        # the strings above it.
         value_to_key: dict[str, str] = {}
-        for string in effective_strings.values():
-            if (
-                isinstance(string.value, str)
-                and string.enclosing != "no-enclosing"
-                and _is_valid_string_key(string.key)
-            ):
-                value_to_key.setdefault(string.value, string.key)
+        for block in library.blocks:
+            if isinstance(block, String):
+                if (
+                    block is effective_strings[block.key.lower()]
+                    and isinstance(block.value, str)
+                    and block.enclosing != "no-enclosing"
+                    and _is_valid_string_key(block.key)
+                ):
+                    value_to_key.setdefault(block.value, block.key)
+            elif isinstance(block, Entry):
+                self._insert_references(block, value_to_key)
 
-        for entry in library.entries:
-            replaced_fields: list[str] = []
-            for field in entry.fields:
-                if not isinstance(field.value, str) or field.enclosing == "no-enclosing":
-                    continue
-                key = value_to_key.get(field.value)
-                if key is None:
-                    continue
-                field.value = key
-                field.enclosing = "no-enclosing"
-                replaced_fields.append(field.key)
+        return self._drop_strings(library, effective_strings)
 
-            if replaced_fields:
-                entry.parser_metadata[self.metadata_key()] = replaced_fields
+    def _insert_references(self, entry: Entry, value_to_key: dict[str, str]) -> None:
+        """Replace the field values of an entry that equal the value of a string."""
+        replaced_fields: list[str] = []
+        for field in entry.fields:
+            if not isinstance(field.value, str) or field.enclosing == "no-enclosing":
+                continue
+            key = value_to_key.get(field.value)
+            if key is None:
+                continue
+            field.value = key
+            field.enclosing = "no-enclosing"
+            replaced_fields.append(field.key)
 
-        if self._include_strings != "all":
-            used_keys = (
-                _collect_used_string_keys(library, effective_strings)
-                if self._include_strings == "used"
-                else set()
+        if replaced_fields:
+            entry.parser_metadata[self.metadata_key()] = replaced_fields
+
+    def _drop_strings(self, library: Library, effective_strings: dict[str, String]) -> Library:
+        """The library without the strings that ``include_strings`` excludes."""
+        if self._include_strings == "all":
+            return library
+        if self._include_strings == "used":
+            used_keys = _collect_used_string_keys(library, effective_strings)
+            keep = {id(effective_strings[key]) for key in used_keys}
+            drop = {id(string) for string in library.strings} - keep
+        else:
+            excluded_keys = (
+                _common_string_keys(library)
+                if self._include_strings == "except_common"
+                else self._excluded_strings
             )
-            to_remove = [
-                string
-                for string in library.strings
-                if not self._should_keep_string(string, used_keys, effective_strings)
-            ]
-            if to_remove:
-                library.remove(to_remove)
-
-        return library
+            drop = {id(s) for s in library.strings if s.key.lower() in excluded_keys}
+        if not drop:
+            return library
+        # Building a new library is linear, removing blocks one by one is not.
+        blocks = [block for block in library.blocks if id(block) not in drop]
+        return Library(blocks=blocks, fail_on_duplicate_key=False)
 
 
 # TODO Middleware to resolve Crossref
