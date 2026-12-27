@@ -76,6 +76,21 @@ _MONTH_FULL = list(_MONTH_ABBREV_TO_FULL.values())
 _LOWERCASE_FULL = list(m.lower() for m in _MONTH_FULL)
 
 
+def _digit_string_to_int(value):
+    """The int a digit-only string stands for; any other value is returned as is.
+
+    Strings which `int` rejects are returned as is as well. These are digit characters
+    without a decimal value (e.g. `²`) and numbers beyond the interpreter's limit for
+    int-string conversion, neither of which is a month.
+    """
+    if not isinstance(value, str) or not value.isdigit():
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        return value
+
+
 class MonthLongStringMiddleware(_MonthInterpolator):
     """Replace month numbers with full month names.
 
@@ -95,8 +110,7 @@ class MonthLongStringMiddleware(_MonthInterpolator):
     # docstr-coverage: inherited
     def resolve_month_field_val(self, month_field: Field):
         v = month_field.value
-        if isinstance(v, str) and v.isdigit():
-            v = int(v)
+        v = _digit_string_to_int(v)
         if isinstance(v, int):
             if v < 1 or v > 12:
                 return (
@@ -150,8 +164,7 @@ class MonthAbbreviationMiddleware(_MonthInterpolator):
     # docstr-coverage: inherited
     def resolve_month_field_val(self, month_field: Field):
         v = month_field.value
-        if isinstance(v, str) and v.isdigit():
-            v = int(v)
+        v = _digit_string_to_int(v)
         if isinstance(v, int):
             if v < 1 or v > 12:
                 # Nothing we can do here
@@ -206,8 +219,8 @@ class MonthIntMiddleware(_MonthInterpolator):
                     "transformed full month to int-month",
                 )
 
-        if isinstance(v, str) and v.isdigit():
-            if 1 <= int(v) <= 12:
-                return int(v), "cast month int-string to int"
+        v = _digit_string_to_int(v)
+        if isinstance(v, int) and not isinstance(month_field.value, int) and 1 <= v <= 12:
+            return v, "cast month int-string to int"
 
         return month_field.value, "month field unchanged"
