@@ -4,6 +4,7 @@ import logging
 import os
 import tempfile
 import warnings
+from pathlib import Path
 
 import pytest
 
@@ -105,6 +106,36 @@ def test_write_file_roundtrip_gbk():
         assert library2.entries[0]["journal"] == original_journal
     finally:
         os.unlink(temp_path)
+
+
+@pytest.mark.parametrize(
+    "encoding, error", [("gbk", UnicodeEncodeError), ("unknown-encoding", LookupError)]
+)
+def test_write_file_preserves_file_on_encoding_error(tmp_path, encoding, error):
+    path = tmp_path / "library.bib"
+    original = Path("tests/resources/gbk_test.bib").read_bytes()
+    path.write_bytes(original)
+    library = parse_file(str(path), encoding="gbk")
+    library.entries[0]["author"] += " and François"
+
+    with pytest.raises(error):
+        write_file(str(path), library, encoding=encoding)
+
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("encoding", ["UTF-8", "gbk", "latin-1", "UTF-8-SIG", "UTF-16"])
+def test_write_file_replaces_longer_file(tmp_path, encoding):
+    path = tmp_path / "library.bib"
+    path.write_text("@book{key, title = {A much longer original title}}", encoding=encoding)
+    library = parse_file(str(path), encoding=encoding)
+    library.entries[0]["title"] = "Café"
+    control = tmp_path / "control.bib"
+    control.write_text(write_string(library), encoding=encoding)
+
+    write_file(str(path), library, encoding=encoding)
+
+    assert path.read_bytes() == control.read_bytes()
 
 
 # Deprecation warning tests for write_file and write_string

@@ -1,6 +1,8 @@
 import codecs
 import logging
+import os
 import re
+import stat
 import warnings
 from collections.abc import Iterable
 from copy import deepcopy
@@ -354,6 +356,11 @@ def parse_file(
         )
 
 
+def _open_without_truncation(path: str, flags: int) -> int:
+    """Keep the original contents until the text stream has encoded the entire write."""
+    return os.open(path, flags & ~os.O_TRUNC, 0o666)
+
+
 def write_file(
     file: str | TextIO,
     library: Library,
@@ -397,8 +404,11 @@ def write_file(
         bibtex_format=bibtex_format,
     )
     if isinstance(file, str):
-        with open(file, "w", encoding=encoding) as f:
+        with open(file, "w", encoding=encoding, opener=_open_without_truncation) as f:
+            # A single text write encodes the whole bibliography before writing any bytes.
             f.write(bibtex_str)
+            if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                f.truncate()
     else:
         file.write(bibtex_str)
 
