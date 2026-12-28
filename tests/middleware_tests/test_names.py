@@ -80,6 +80,10 @@ from tests.middleware_tests.middleware_test_util import assert_nonfield_entry_at
         ("\t\n \t", []),
         ("~", ["~"]),
         ("~~~ and J. Smith", ["~~~", "J. Smith"]),
+        (r"Jane Doe and \'Emile Borel", ["Jane Doe", r"\'Emile Borel"]),
+        (r"Doe, Jane and \O stby, Kari", ["Doe, Jane", r"\O stby, Kari"]),
+        (r"Jane Doe \and and John Smith", [r"Jane Doe \and", "John Smith"]),
+        (r"Jane Doe \{and John Smith", [r"Jane Doe \{and John Smith"]),
     ],
 )
 def test_split_coauthors_consistent_with_bibtex(field_value: str, expected: list[str]):

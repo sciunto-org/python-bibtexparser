@@ -573,6 +573,11 @@ def split_multiple_persons_names(names: str) -> list[str]:
 
         # Escaped character.
         if char == "\\":
+            # It may be the first character of the next name, e.g. "{\\'E}" without braces.
+            if step == NEXT_WORD:
+                spans[-1].append(possible_end)
+                spans.append([pos - 1])
+            step = START_WHITESPACE
             try:
                 next(namesiter)
             # If we're at the end of the string, then the \ is just a \.
