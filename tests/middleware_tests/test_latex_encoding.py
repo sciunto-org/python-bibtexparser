@@ -42,6 +42,22 @@ from tests.middleware_tests.middleware_test_util import assert_nonfield_entry_at
             "https://example.org/?a=1&b=2",
             id="url ampersand",
         ),
+        pytest.param("A 50% increase", "A 50% increase", id="literal percent"),
+        pytest.param(r"A 50\% increase", "A 50% increase", id="escaped percent"),
+        pytest.param("5% growth\nand 3% loss", "5% growth\nand 3% loss", id="multiline percents"),
+        pytest.param(r"5\\% growth", "5\n% growth", id="percent after line break macro"),
+        pytest.param(r"\textit{50% more} yield", "50% more yield", id="macro percent"),
+        pytest.param(r"$a % b$ and c", r"$a \% b$ and c", id="math percent"),
+        pytest.param(
+            "https://example.org/a%20b.pdf",
+            "https://example.org/a%20b.pdf",
+            id="percent in plain url",
+        ),
+        pytest.param(
+            r"\url{https://example.org/a%20b.pdf}. Accessed 2020",
+            "https://example.org/a%20b.pdf. Accessed 2020",
+            id="percent in url macro",
+        ),
         pytest.param(
             r"{Walther Andreas} Muller",
             "Walther Andreas Muller",

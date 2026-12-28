@@ -251,6 +251,17 @@ def _accent_macros() -> list[MacroTextSpec]:
     return [spec(name, combining) for name, combining in unicode_accents_list]
 
 
+_ESCAPE_OR_PERCENT = re.compile(r"(\\.)|%", re.DOTALL)
+
+
+def _escape_literal_percents(python_string: str) -> str:
+    """Escape the '%' that are not escaped yet, e.g. in 'https://example.org/a%20b'.
+
+    Otherwise, LaTeX reads them as the start of a comment, which drops the rest of the line.
+    """
+    return _ESCAPE_OR_PERCENT.sub(lambda match: match.group(1) or r"\%", python_string)
+
+
 class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
     """Latex-Decodes all strings in the library"""
 
@@ -283,6 +294,9 @@ class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
         #   to make sure we can identify if they were specified)
         keep_braced_groups = keep_braced_groups if keep_braced_groups is not None else False
         keep_math_mode = keep_math_mode if keep_math_mode is not None else True
+
+        # Caller-supplied decoders keep their own rules.
+        self._keep_literal_percents = decoder is None
 
         if decoder is None:
             lw_context_db = pylatexenc.latex2text.get_default_latex_context_db()
@@ -322,7 +336,10 @@ class LatexDecodingMiddleware(_PyStringTransformerMiddleware):
         Returns:
             Tuple[str, str]: The transformed string and a possible error message
         """
+        latex_string = python_string
+        if self._keep_literal_percents:
+            latex_string = _escape_literal_percents(latex_string)
         try:
-            return self._decoder.latex_to_text(python_string), ""
+            return self._decoder.latex_to_text(latex_string), ""
         except Exception as e:
             return python_string, str(e)
