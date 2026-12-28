@@ -84,7 +84,9 @@ Encoding and Enclosing of Values
 The default :class:`bibtexparser.middlewares.LatexDecodingMiddleware` preserves
 literal ampersands in bibliographic values: both ``Cats & Dogs`` and
 ``Cats \& Dogs`` decode to ``Cats & Dogs``. This also preserves query separators
-in URLs. If you pass a custom ``decoder``, its own conversion rules apply.
+in URLs. Literal percent signs are preserved as well, and do not start a LaTeX
+comment: ``https://example.org/a%20b`` is decoded unchanged. If you pass a custom
+``decoder``, its own conversion rules apply.
 
 .. _middleware_references:
 
