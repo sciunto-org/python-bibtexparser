@@ -392,3 +392,16 @@ def test_entry_without_dangling_key_is_not_aborted(entry: str):
     assert len(library.entries) == 1
     assert len(library.entries[0].fields) == 1
     assert library.entries[0].fields[0].key == "title"
+
+
+@pytest.mark.parametrize("opening, closing", [("{", "}"), ("(", ")")])
+def test_a_quote_inside_a_brace_group_does_not_end_the_value(opening: str, closing: str):
+    title = '"A survey of {"a}-marked vowels"'
+    source = f"@article{opening}quoted, title = {title}, year = {{2024}}{closing}"
+
+    library = Splitter(source).split()
+
+    assert len(library.blocks) == 1
+    assert library.failed_blocks == []
+    assert library.entries[0]["title"] == title
+    assert library.entries[0]["year"] == "{2024}"
