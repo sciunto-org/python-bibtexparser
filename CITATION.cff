@@ -1,11 +1,12 @@
 cff-version: 1.2.0
-message: "If you use bibtexparser in your research, please cite it using the metadata below."
+message: "If you want to cite bibtexparser, you can use the metadata below."
 title: "python-bibtexparser"
 type: software
 authors:
   - given-names: "Michael"
     family-names: "Weiss"
     email: "code@mweiss.ch"
+  - name: "python-bibtexparser contributors"
 abstract: "Bibtex parser for Python 3"
 keywords:
   - bibtex
@@ -13,6 +14,5 @@ keywords:
   - latex
   - python
 license: MIT
-version: "2.1.0"
 repository-code: "https://github.com/sciunto-org/python-bibtexparser"
 url: "https://bibtexparser.readthedocs.io"
