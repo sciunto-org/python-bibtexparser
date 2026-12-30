@@ -93,9 +93,3 @@ Since 2022, `bibtexparser` is primarily written and maintained by Michael Weiss 
 Credits and thanks to the many contributors who helped creating this library, including
 François Boulogne ([@sciunto](https://github.com/sciunto/), creator of the first version) and Olivier Mangin ([@omangin](https://github.com/omangin/), long-term contributor).
 
-## Citation
-
-If you use `bibtexparser` in your research, please cite it. A
-machine-readable [`CITATION.cff`](CITATION.cff) file is provided in
-this repository, so you can use the "Cite this repository" button on
-GitHub to export the citation in BibTeX or APA format.
