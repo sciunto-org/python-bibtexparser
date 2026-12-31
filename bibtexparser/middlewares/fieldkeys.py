@@ -1,4 +1,5 @@
 import logging
+from typing import Literal
 
 from bibtexparser.library import Library
 from bibtexparser.model import Entry
@@ -12,40 +13,52 @@ logger = logging.getLogger(__name__)
 class NormalizeFieldKeys(BlockMiddleware):
     """Normalize field keys to lowercase.
 
-    In case of conflicts (e.g. both 'author' and 'Author' exist in the same entry),
-    a warning is emitted, and the last value wins.
+    When field keys collide after lowercasing (e.g. 'author' and 'Author'),
+    a warning is logged for each duplicate. The last value wins by default.
 
     Some other middlewares, such as `SeparateCoAuthors`, assume lowercase key names.
+
+    :param allow_inplace_modification: See corresponding property.
+    :param collision_policy: Keep the ``"first"`` or ``"last"`` field encountered
+        for each normalized key. In both cases the output key keeps its first position.
     """
 
-    def __init__(self, allow_inplace_modification: bool = True):
+    def __init__(
+        self,
+        allow_inplace_modification: bool = True,
+        *,
+        collision_policy: Literal["first", "last"] = "last",
+    ):
+        if collision_policy not in ("first", "last"):
+            raise ValueError(
+                f"collision_policy must be 'first' or 'last', got {collision_policy!r}"
+            )
         super().__init__(
             allow_inplace_modification=allow_inplace_modification,
             allow_parallel_execution=True,
         )
+        self._collision_policy = collision_policy
 
     # docstr-coverage: inherited
     def transform_entry(self, entry: Entry, library: "Library") -> Entry:
-        seen_normalized_keys: set[str] = set()
         new_fields_dict: dict[str, Field] = {}
+        keep_first = self._collision_policy == "first"
+        action = "keeping previous value" if keep_first else "overriding previous value"
         for field in entry.fields:
-            normalized_key: str = field.key.lower()
-            # if the normalized key is already present, apply "last one wins"
-            # otherwise preserve insertion order
-            # if a key is overwritten, emit a detailed warning
-            # if performance is a concern, we could emit a warning with only {entry.key}
-            # to remove "seen_normalized_keys" and this if statement
-            if normalized_key in seen_normalized_keys:
+            normalized_key = field.key.lower()
+            if normalized_key in new_fields_dict:
                 logger.warning(
-                    f"NormalizeFieldKeys: in entry '{entry.key}': "
-                    + f"duplicate normalized key '{normalized_key}' "
-                    + f"(original '{field.key}'); overriding previous value"
+                    "NormalizeFieldKeys: in entry '%s': duplicate normalized key '%s' "
+                    "(original '%s'); %s",
+                    entry.key,
+                    normalized_key,
+                    field.key,
+                    action,
                 )
-            seen_normalized_keys.add(normalized_key)
+                if keep_first:
+                    continue
             field.key = normalized_key
             new_fields_dict[normalized_key] = field
 
-        new_fields: list[Field] = list(new_fields_dict.values())
-        entry.fields = new_fields
-
+        entry.fields = list(new_fields_dict.values())
         return entry

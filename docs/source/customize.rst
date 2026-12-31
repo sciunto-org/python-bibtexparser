@@ -71,6 +71,25 @@ Core Middleware
 
 bibtexparser comes with a number of middleware options:
 
+Field Key Normalization
+:::::::::::::::::::::::
+
+:class:`bibtexparser.middlewares.NormalizeFieldKeys` converts field keys to lowercase.
+If keys such as ``Title`` and ``title`` collide, the middleware logs a warning and
+keeps the last field by default. Pass ``collision_policy="first"`` to keep the first
+field instead. The position of the resulting key is determined by its first occurrence.
+
+.. code-block:: python
+
+    import bibtexparser
+    from bibtexparser.middlewares import NormalizeFieldKeys
+
+    library = bibtexparser.parse_string(
+        "@misc{example, Title={First}, title={Last}}",
+        append_middleware=[NormalizeFieldKeys(collision_policy="first")],
+    )
+    assert library.entries_dict["example"]["title"] == "First"
+
 .. _middleware_encoding:
 
 Encoding and Enclosing of Values
