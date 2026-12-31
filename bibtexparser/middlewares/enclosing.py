@@ -206,6 +206,10 @@ class AddEnclosingMiddleware(BlockMiddleware):
     ``default_enclosing`` if the value cannot be written verbatim,
     i.e. if writing it as-is would not parse back to the same value.
     This happens when a middleware changed the value after the demand was set.
+
+    When reusing quotes or using them by default, a value containing an
+    unescaped quote outside braces is enclosed in braces instead. An explicit
+    demand for quotes still takes precedence.
     """
 
     def __init__(
@@ -265,10 +269,15 @@ class AddEnclosingMiddleware(BlockMiddleware):
             # middleware changed the value after the demand was set.
             enclosing = self._default_enclosing
 
+        if enclosing == '"':
+            quoted = f'"{value}"'
+            if demanded_enclosing == '"' or RemoveEnclosingMiddleware._is_enclosed_in_quotes(
+                quoted
+            ):
+                return quoted
+            enclosing = "{"
         if enclosing == "{":
             return f"{{{value}}}"
-        if enclosing == '"':
-            return f'"{value}"'
         if enclosing == "no-enclosing":
             return str(value)
         raise ValueError(
