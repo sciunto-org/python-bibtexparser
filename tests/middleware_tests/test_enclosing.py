@@ -534,6 +534,26 @@ def test_concatenation_roundtrip():
     assert written == bibtex
 
 
+@pytest.mark.parametrize("reuse_previous", [True, False], ids=["reuse_quotes", "default_quotes"])
+def test_title_with_literal_quotes_roundtrips(reuse_previous: bool):
+    """A comma inside a quoted phrase must not start a new field."""
+    library = bibtexparser.parse_string(r'@article{a, title = "Old", author = "M\"uller"}')
+    title = 'Who said "Hello, world"?'
+    library.entries[0]["title"] = title
+    middleware = AddEnclosingMiddleware(
+        reuse_previous_enclosing=reuse_previous,
+        enclose_integers=True,
+        default_enclosing="{" if reuse_previous else '"',
+    )
+
+    written = bibtexparser.write_string(library, unparse_stack=[middleware])
+    reparsed = bibtexparser.parse_string(written)
+
+    assert not reparsed.failed_blocks
+    assert reparsed.entries[0]["title"] == title
+    assert r'author = "M\"uller"' in written
+
+
 @pytest.mark.parametrize(
     "value, expected_stripped, expected_enclosing",
     [
