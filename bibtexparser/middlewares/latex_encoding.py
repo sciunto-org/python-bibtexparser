@@ -49,6 +49,16 @@ class _PyStringTransformerMiddleware(BlockMiddleware, abc.ABC):
             errors.append(e)
         return res
 
+    def _transform_name(self, name: str | NameParts, errors: list[str]) -> str | NameParts:
+        """Transform a single name, which may have been split into its parts."""
+        if isinstance(name, str):
+            return self._transform_all_strings([name], errors)[0]
+        name.first = self._transform_all_strings(name.first, errors)
+        name.last = self._transform_all_strings(name.last, errors)
+        name.von = self._transform_all_strings(name.von, errors)
+        name.jr = self._transform_all_strings(name.jr, errors)
+        return name
+
     # docstr-coverage: inherited
     def transform_entry(self, entry: Entry, library: Library) -> Block:
         errors = []
@@ -60,10 +70,14 @@ class _PyStringTransformerMiddleware(BlockMiddleware, abc.ABC):
                 field.enclosing = enclosing
                 errors.append(e)
             elif isinstance(field.value, NameParts):
-                field.value.first = self._transform_all_strings(field.value.first, errors)
-                field.value.last = self._transform_all_strings(field.value.last, errors)
-                field.value.von = self._transform_all_strings(field.value.von, errors)
-                field.value.jr = self._transform_all_strings(field.value.jr, errors)
+                self._transform_name(field.value, errors)
+            elif isinstance(field.value, list) and all(
+                isinstance(name, (str, NameParts)) for name in field.value
+            ):
+                # Names, as split by `SeparateCoAuthors` and `SplitNameParts`.
+                enclosing = field.enclosing
+                field.value = [self._transform_name(name, errors) for name in field.value]
+                field.enclosing = enclosing
             else:
                 logger.info(
                     f" [{self.metadata_key()}] Cannot python-str transform field {field.key}"

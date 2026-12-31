@@ -15,6 +15,11 @@ from bibtexparser.exceptions import PartialMiddlewareException
 from bibtexparser.middlewares.latex_encoding import LatexDecodingMiddleware
 from bibtexparser.middlewares.latex_encoding import LatexEncodingMiddleware
 from bibtexparser.middlewares.latex_encoding import _PyStringTransformerMiddleware
+from bibtexparser.middlewares.names import MergeCoAuthors
+from bibtexparser.middlewares.names import MergeNameParts
+from bibtexparser.middlewares.names import NameParts
+from bibtexparser.middlewares.names import SeparateCoAuthors
+from bibtexparser.middlewares.names import SplitNameParts
 from bibtexparser.model import Entry
 from bibtexparser.model import Field
 from bibtexparser.model import MiddlewareErrorBlock
@@ -221,6 +226,49 @@ def test_failing_string_transformation_becomes_error_block():
     error_block = transformed_library.failed_blocks[0]
     assert isinstance(error_block, MiddlewareErrorBlock)
     assert isinstance(error_block.error, PartialMiddlewareException)
+
+
+@pytest.mark.parametrize(
+    "split_middlewares, expected_names",
+    [
+        ([SeparateCoAuthors()], ["Émile Zola", "Simon and Schuster"]),
+        (
+            [SeparateCoAuthors(), SplitNameParts()],
+            [NameParts(first=["Émile"], last=["Zola"]), NameParts(last=["Simon and Schuster"])],
+        ),
+    ],
+    ids=["separated", "split_into_parts"],
+)
+def test_split_names_are_decoded(split_middlewares, expected_names):
+    """Names must be split before decoding, which drops the braces protecting an `and`."""
+    library = bibtexparser.parse_string(
+        r"@book{key, author = {{\'E}mile Zola and {Simon and Schuster}}}",
+        append_middleware=[*split_middlewares, LatexDecodingMiddleware()],
+    )
+    assert library.entries[0]["author"] == expected_names
+
+
+@pytest.mark.parametrize(
+    "names, merge_middlewares",
+    [
+        (["Zola, Émile", "Gödel, Kurt"], [MergeCoAuthors()]),
+        (
+            [
+                NameParts(first=["Émile"], last=["Zola"]),
+                NameParts(first=["Kurt"], last=["Gödel"]),
+            ],
+            [MergeNameParts(), MergeCoAuthors()],
+        ),
+    ],
+    ids=["separated", "split_into_parts"],
+)
+def test_split_names_are_encoded(names, merge_middlewares):
+    """Names may still be split when they are encoded."""
+    library = Library([Entry("book", "key", [Field("author", names)])])
+    written = bibtexparser.write_string(
+        library, prepend_middleware=[LatexEncodingMiddleware(), *merge_middlewares]
+    )
+    assert r"author = {Zola, \'Emile and G\"odel, Kurt}" in written
 
 
 @pytest.mark.parametrize("inplace", [True, False])
