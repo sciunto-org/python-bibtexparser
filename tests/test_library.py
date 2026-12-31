@@ -134,6 +134,32 @@ def test_replace_prefers_identical_instance_over_equal_block():
     assert library.blocks[1] is new_comment
 
 
+def test_remove_equal_copy_after_key_change():
+    entry = get_dummy_entry_with_key("original")
+    other = get_dummy_entry_with_key("other")
+    library = Library(blocks=[entry, other])
+    entry.key = "other"
+
+    # Both entries are equal. The first match is still registered as "original".
+    library.remove(get_dummy_entry_with_key("other"))
+
+    assert library.blocks[0] is other
+    assert library.entries_dict["other"] is other
+    library.add(get_dummy_entry_with_key("original"))
+
+
+def test_replace_equal_string_after_key_change():
+    string = String(key="original", value="Journal")
+    library = Library(blocks=[string])
+    string.key = "renamed"
+    replacement = String(key="original", value="New Journal")
+
+    library.replace(String(key="renamed", value="Journal"), replacement)
+
+    assert library.blocks == [replacement]
+    assert library.strings_dict == {"original": replacement}
+
+
 def test_remove_entry_with_changed_key():
     """Removing an entry whose key changed after adding must not fail. See issue 565."""
     library = Library()

@@ -152,8 +152,10 @@ class Library:
         indices: set[int] = set()
         registrations: list[tuple[dict, str]] = []
         for block in blocks:
-            indices.add(self._block_index(block, skip=indices))
-            registration = self._key_registration(block, claimed=registrations)
+            index = self._block_index(block, skip=indices)
+            indices.add(index)
+            # An equal copy may not carry the key the stored block was registered under.
+            registration = self._key_registration(self._blocks[index], claimed=registrations)
             if registration is not None:
                 registrations.append(registration)
 
